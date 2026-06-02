@@ -1,0 +1,67 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Professor {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  passwordHash  String
+  name          String
+  courses       Course[]
+  createdAt     DateTime @default(now())
+}
+
+model Course {
+  id           String          @id @default(uuid())
+  courseCode   String          @unique
+  name         String
+  professorId  String
+  professor    Professor       @relation(fields: [professorId], references: [id], onDelete: Cascade)
+  students     CourseStudent[]
+  sessions     ClassSession[]
+  createdAt    DateTime        @default(now())
+}
+
+model Student {
+  id            String          @id @default(uuid())
+  studentIdCode String          @unique
+  name          String
+  email         String
+  courses       CourseStudent[]
+  attendance    AttendanceRecord[]
+  createdAt     DateTime        @default(now())
+}
+
+model CourseStudent {
+  courseId  String
+  studentId String
+  course    Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@id([courseId, studentId])
+}
+
+model ClassSession {
+  id         String             @id @default(uuid())
+  courseId   String
+  course     Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  date       DateTime
+  records    AttendanceRecord[]
+  createdAt  DateTime           @default(now())
+}
+
+model AttendanceRecord {
+  id        String       @id @default(uuid())
+  sessionId String
+  studentId String
+  status    String       // "PRESENT", "ABSENT", "LATE"
+  session   ClassSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student   Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, studentId])
+}
