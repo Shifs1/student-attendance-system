@@ -71,28 +71,63 @@ import { ApiService } from '../../services/api.service.js';
           <!-- TAB 1: TAKE ATTENDANCE CHECKLIST -->
           <!-- ========================================================= -->
           <div *ngIf="currentTab() === 'take'" class="space-y-6 animate-in fade-in duration-200">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 glass-panel p-6 rounded-2xl">
-              <div>
-                <h2 class="text-xl font-bold text-white">Record New Session</h2>
-                <p class="text-slate-400 text-xs mt-1">Select the session date and mark student attendance. Defaults to today.</p>
-              </div>
-              
-              <!-- Date picker + quick action bulk markers -->
-              <div class="flex flex-wrap items-center gap-3">
-                <input 
-                  type="date" 
-                  [(ngModel)]="sessionDate"
-                  class="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-slate-200 focus:outline-none focus:border-brand-accent">
+            <div class="glass-panel p-6 rounded-2xl space-y-4">
+              <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div>
+                  <h2 class="text-xl font-bold text-white">Record New Session</h2>
+                  <p class="text-slate-400 text-xs mt-1">Configure session details and mark student attendance.</p>
+                </div>
                 
+                <!-- Date picker & Session Type Selector -->
+                <div class="flex flex-wrap items-center gap-3">
+                  <div class="flex flex-col">
+                    <label class="text-[10px] text-slate-500 font-semibold uppercase mb-1">Session Date</label>
+                    <input 
+                      type="date" 
+                      [(ngModel)]="sessionDate"
+                      class="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-brand-accent">
+                  </div>
+                  
+                  <div class="flex flex-col">
+                    <label class="text-[10px] text-slate-500 font-semibold uppercase mb-1">Session Type</label>
+                    <select 
+                      [(ngModel)]="sessionType"
+                      (change)="onSessionTypeChange()"
+                      class="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-brand-accent">
+                      <option value="LECTURE">Lecture Session</option>
+                      <option value="LAB">Lab Session</option>
+                    </select>
+                  </div>
+
+                  <div *ngIf="sessionType === 'LAB'" class="flex flex-col animate-in fade-in slide-in-from-left-2 duration-200">
+                    <label class="text-[10px] text-slate-500 font-semibold uppercase mb-1">Select Batch</label>
+                    <select 
+                      [(ngModel)]="selectedBatch"
+                      (change)="onBatchChange()"
+                      class="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-brand-accent">
+                      <option value="" disabled>Select Batch</option>
+                      <option value="A1">Batch A1</option>
+                      <option value="A2">Batch A2</option>
+                      <option value="A3">Batch A3</option>
+                      <option value="A4">Batch A4</option>
+                      <option value="A5">Batch A5</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quick action bulk markers -->
+              <div class="flex items-center space-x-2 pt-2 border-t border-slate-800/60">
+                <span class="text-xs text-slate-400 mr-2">Quick Actions:</span>
                 <button 
                   (click)="bulkMark('PRESENT')"
-                  class="px-3.5 py-2 text-xs font-semibold bg-emerald-500/10 border border-emerald-500/20 text-brand-accent hover:bg-emerald-500/20 rounded-xl transition duration-150">
-                  All Present
+                  class="px-3 py-1.5 text-xs font-semibold bg-emerald-500/10 border border-emerald-500/20 text-brand-accent hover:bg-emerald-500/20 rounded-lg transition duration-150">
+                  Mark All Present
                 </button>
                 <button 
                   (click)="bulkMark('ABSENT')"
-                  class="px-3.5 py-2 text-xs font-semibold bg-red-500/10 border border-red-500/20 text-brand-rose hover:bg-red-500/20 rounded-xl transition duration-150">
-                  All Absent
+                  class="px-3 py-1.5 text-xs font-semibold bg-red-500/10 border border-red-500/20 text-brand-rose hover:bg-red-500/20 rounded-lg transition duration-150">
+                  Mark All Absent
                 </button>
               </div>
             </div>
@@ -102,59 +137,71 @@ import { ApiService } from '../../services/api.service.js';
               <table class="w-full text-left border-collapse">
                 <thead>
                   <tr class="bg-slate-900/80 border-b border-slate-800 text-xs text-slate-400 font-semibold uppercase tracking-wider">
-                    <th class="px-6 py-4">Student ID</th>
+                    <th class="px-6 py-4">Enrollment Number</th>
                     <th class="px-6 py-4">Full Name</th>
+                    <th class="px-6 py-4">Contact & Batch</th>
                     <th class="px-6 py-4 text-right">Attendance Status</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/60">
-                  <tr *ngFor="let stud of students" class="hover:bg-slate-800/20 text-slate-300 transition-colors">
+                  <tr *ngFor="let stud of getFilteredStudents()" class="hover:bg-slate-800/20 text-slate-300 transition-colors">
                     <td class="px-6 py-4 font-mono text-slate-400 text-sm">{{ stud.studentIdCode }}</td>
                     <td class="px-6 py-4">
                       <div class="font-semibold text-slate-100">{{ stud.name }}</div>
                       <div class="text-xs text-slate-500">{{ stud.email }}</div>
                     </td>
+                    <td class="px-6 py-4">
+                      <div class="text-xs text-slate-300 font-mono">{{ stud.contact || 'N/A' }}</div>
+                      <span class="inline-block px-2 py-0.5 bg-slate-800 text-slate-300 border border-slate-700 rounded-md text-[10px] font-mono font-bold mt-1 uppercase">{{ stud.batch || 'N/A' }}</span>
+                    </td>
                     <td class="px-6 py-4 text-right">
-                      <!-- Segmented Present / Absent / Late Control -->
+                      <!-- Segmented Present / Absent Control (FR-3.4) -->
                       <div class="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800">
                         <button 
                           (click)="setChecklistStatus(stud.id, 'PRESENT')"
                           [class]="checklistMap[stud.id] === 'PRESENT' ? 'bg-brand-accent text-slate-950 font-bold shadow-md shadow-emerald-500/10' : 'text-slate-400 hover:text-white'"
-                          class="px-4 py-1.5 rounded-lg text-xs font-semibold transition duration-150">
+                          class="px-4 py-2 rounded-lg text-xs font-semibold transition duration-150">
                           Present
                         </button>
                         <button 
                           (click)="setChecklistStatus(stud.id, 'ABSENT')"
                           [class]="checklistMap[stud.id] === 'ABSENT' ? 'bg-brand-rose text-white font-bold shadow-md shadow-red-500/10' : 'text-slate-400 hover:text-white'"
-                          class="px-4 py-1.5 rounded-lg text-xs font-semibold transition duration-150">
+                          class="px-4 py-2 rounded-lg text-xs font-semibold transition duration-150">
                           Absent
                         </button>
-                        <button 
-                          (click)="setChecklistStatus(stud.id, 'LATE')"
-                          [class]="checklistMap[stud.id] === 'LATE' ? 'bg-brand-amber text-slate-950 font-bold shadow-md shadow-amber-500/10' : 'text-slate-400 hover:text-white'"
-                          class="px-4 py-1.5 rounded-lg text-xs font-semibold transition duration-150">
-                          Late
-                        </button>
                       </div>
+                    </td>
+                  </tr>
+                  <tr *ngIf="getFilteredStudents().length === 0">
+                    <td colspan="4" class="px-6 py-12 text-center text-slate-500 italic text-sm">
+                      No students found for this batch/selection.
                     </td>
                   </tr>
                 </tbody>
               </table>
             </div>
 
-            <!-- Submit Attendance Footer -->
-            <div class="flex items-center justify-between glass-panel p-6 rounded-2xl">
-              <div class="text-xs sm:text-sm text-slate-400">
-                <span>Progress: </span>
-                <span class="text-white font-bold font-mono">{{ getMarkedCount() }} / {{ students.length }}</span>
-                <span> students marked ({{ getMarkedProgress() }}%)</span>
+            <!-- Submit Attendance Footer with Progress Tracker -->
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4 glass-panel p-6 rounded-2xl">
+              <div class="w-full sm:w-1/2 space-y-2">
+                <div class="flex items-center justify-between text-xs sm:text-sm text-slate-400">
+                  <span>Progress Tracker:</span>
+                  <span class="text-white font-bold font-mono">{{ getMarkedCount() }} / {{ getFilteredStudents().length }} marked ({{ getMarkedProgress() }}%)</span>
+                </div>
+                <!-- Premium Progress Bar (FR-3.6) -->
+                <div class="w-full bg-slate-950 rounded-full h-2 overflow-hidden border border-slate-800">
+                  <div 
+                    class="bg-brand-accent h-full rounded-full transition-all duration-300 shadow-md shadow-emerald-500/30"
+                    [style.width.%]="getMarkedProgress()">
+                  </div>
+                </div>
               </div>
 
               <button 
                 (click)="onSubmitAttendance()"
-                [disabled]="isSubmitting() || students.length === 0"
-                class="px-6 py-3 bg-brand-accent hover:bg-emerald-600 disabled:bg-emerald-950 disabled:cursor-not-allowed disabled:text-slate-500 text-white font-bold rounded-xl shadow-lg shadow-emerald-500/10 transition duration-150 flex items-center space-x-2">
-                <span *ngIf="!isSubmitting()">Submit Session Logs</span>
+                [disabled]="isSubmitting() || getFilteredStudents().length === 0"
+                class="w-full sm:w-auto px-6 py-3 bg-brand-accent hover:bg-emerald-600 disabled:bg-emerald-950 disabled:cursor-not-allowed disabled:text-slate-500 text-white font-bold rounded-xl shadow-lg shadow-emerald-500/10 transition duration-150 flex items-center justify-center space-x-2">
+                <span *ngIf="!isSubmitting()">Submit Attendance</span>
                 <span *ngIf="isSubmitting()" class="flex items-center space-x-2">
                   <svg class="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
@@ -170,10 +217,27 @@ import { ApiService } from '../../services/api.service.js';
           <!-- TAB 2: INTERACTIVE GRID MATRIX -->
           <!-- ========================================================= -->
           <div *ngIf="currentTab() === 'grid'" class="space-y-4 animate-in fade-in duration-200">
-            <div class="glass-panel p-6 rounded-2xl flex items-center justify-between">
-              <div>
-                <h2 class="text-xl font-bold text-white">Attendance Spreadsheet</h2>
-                <p class="text-slate-400 text-xs mt-1">Click cells to cycle status (<code class="text-brand-accent">P</code> &#8594; <code class="text-brand-rose">A</code> &#8594; <code class="text-brand-amber">L</code>). Saves instantly. Soft-red alerts denote rates below 75%.</p>
+            <!-- Institutional Grid Header (FR-4.1) -->
+            <div class="glass-panel p-6 rounded-2xl space-y-2 border border-slate-800">
+              <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-800/80 pb-3 gap-2">
+                <div>
+                  <h3 class="text-xs font-semibold tracking-wider text-brand-accent uppercase">College</h3>
+                  <h2 class="text-lg font-bold text-white">Government Engineering College Bharuch</h2>
+                </div>
+                <div class="sm:text-right">
+                  <h3 class="text-xs font-semibold tracking-wider text-brand-accent uppercase">Department</h3>
+                  <h2 class="text-sm font-bold text-slate-200">Computer Engineering</h2>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-4 pt-1 text-xs">
+                <div>
+                  <span class="text-slate-500 uppercase tracking-wider font-semibold">Course:</span>
+                  <span class="text-slate-100 font-bold ml-1">{{ courseInfo()?.name }}</span>
+                </div>
+                <div class="text-right">
+                  <span class="text-slate-500 uppercase tracking-wider font-semibold">Semester:</span>
+                  <span class="text-slate-100 font-bold ml-1">Sem {{ courseInfo()?.semester }}</span>
+                </div>
               </div>
             </div>
 
@@ -183,14 +247,17 @@ import { ApiService } from '../../services/api.service.js';
                 <table class="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr class="bg-slate-900 border-b border-slate-800 text-slate-300 font-semibold uppercase tracking-wider text-xs select-none">
-                      <th class="px-6 py-4 min-w-[200px] border-r border-slate-800/80 sticky left-0 bg-slate-900 z-10">Student</th>
+                      <th class="px-6 py-4 min-w-[220px] border-r border-slate-800/80 sticky left-0 bg-slate-900 z-10">Student</th>
                       <th class="px-6 py-4 text-center min-w-[100px] border-r border-slate-800/80">Rate</th>
                       
                       <!-- Dates columns -->
                       <th 
                         *ngFor="let session of sessions" 
-                        class="px-4 py-4 text-center min-w-[90px] border-r border-slate-800/60">
-                        {{ formatDate(session.date) }}
+                        class="px-4 py-4 text-center min-w-[100px] border-r border-slate-800/60">
+                        <div class="font-bold text-slate-200">{{ formatDate(session.date) }}</div>
+                        <div class="text-[9px] text-slate-500 mt-0.5 tracking-wider font-mono">
+                          {{ session.sessionType }} {{ session.batch ? '(' + session.batch + ')' : '' }}
+                        </div>
                       </th>
 
                       <th *ngIf="sessions.length === 0" class="px-6 py-4 text-center text-slate-500 italic">No Sessions Held</th>
@@ -199,12 +266,15 @@ import { ApiService } from '../../services/api.service.js';
                   <tbody class="divide-y divide-slate-800/80">
                     <tr *ngFor="let stud of students" class="hover:bg-slate-800/10 text-slate-300">
                       
-                      <!-- Student sticky column -->
+                      <!-- Student sticky column (conditional soft red highlighting under 75% - FR-4.3) -->
                       <td 
-                        [class.text-brand-rose]="calculateAttendanceRate(stud.id) < 75"
-                        class="px-6 py-3.5 border-r border-slate-800/80 sticky left-0 bg-slate-900/90 backdrop-blur-sm z-10 font-medium">
-                        <div class="font-bold tracking-tight text-white group-hover:text-brand-accent line-clamp-1">{{ stud.name }}</div>
-                        <div class="text-[10px] text-slate-500 font-mono mt-0.5">{{ stud.studentIdCode }}</div>
+                        [ngClass]="{
+                          'bg-red-500/5 text-brand-rose': calculateAttendanceRate(stud.id) < 75,
+                          'bg-slate-900/90': calculateAttendanceRate(stud.id) >= 75
+                        }"
+                        class="px-6 py-3.5 border-r border-slate-800/80 sticky left-0 backdrop-blur-sm z-10 font-medium">
+                        <div class="font-bold tracking-tight line-clamp-1" [class.text-brand-rose]="calculateAttendanceRate(stud.id) < 75" [class.text-white]="calculateAttendanceRate(stud.id) >= 75">{{ stud.name }}</div>
+                        <div class="text-[10px] text-slate-500 font-mono mt-0.5">{{ stud.studentIdCode }} | Batch {{ stud.batch || 'N/A' }}</div>
                       </td>
 
                       <!-- Calculated Rate -->
@@ -217,7 +287,7 @@ import { ApiService } from '../../services/api.service.js';
                         {{ calculateAttendanceRate(stud.id) }}%
                       </td>
 
-                      <!-- Attendance status cells -->
+                      <!-- Attendance status cells with cycle interaction (FR-4.4) -->
                       <td 
                         *ngFor="let session of sessions"
                         (click)="cycleCellStatus(session.id, stud.id)"
@@ -239,7 +309,7 @@ import { ApiService } from '../../services/api.service.js';
                             *ngIf="!attendanceMap[session.id]?.[stud.id]"
                             class="text-slate-600 shrink-0 italic">-</span>
                           
-                          <!-- Inline mini saver animation -->
+                          <!-- Inline mini saver animation (FR-4.5) -->
                           <div 
                             *ngIf="savingCells[session.id + '-' + stud.id]"
                             class="absolute inset-0 bg-brand-dark/40 flex items-center justify-center rounded-lg">
@@ -267,7 +337,7 @@ import { ApiService } from '../../services/api.service.js';
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
               
               <!-- Left: Statistics Card -->
-              <div class="glass-panel p-6 rounded-2xl flex flex-col justify-between">
+              <div class="glass-panel p-6 rounded-2xl flex flex-col justify-between border border-slate-800">
                 <div>
                   <h3 class="text-lg font-bold text-white mb-2 font-sans">Attendance Insights</h3>
                   <p class="text-slate-400 text-xs mb-6">High-level aggregations and averages based on active term sessions.</p>
@@ -295,12 +365,12 @@ import { ApiService } from '../../services/api.service.js';
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                   </svg>
-                  <span>Export Attendance CSV</span>
+                  <span>Export Course Report</span>
                 </button>
               </div>
 
               <!-- Right: Warning List -->
-              <div class="glass-panel p-6 rounded-2xl flex flex-col">
+              <div class="glass-panel p-6 rounded-2xl flex flex-col border border-slate-800">
                 <h3 class="text-lg font-bold text-brand-rose mb-1 font-sans">Low Attendance Warnings</h3>
                 <p class="text-slate-400 text-xs mb-6">Students marked below the 75% baseline requirement.</p>
 
@@ -330,7 +400,7 @@ import { ApiService } from '../../services/api.service.js';
   `
 })
 export class CourseDetailComponent implements OnInit {
-  @Input() id!: string; // Bound automatically from URL via Next-gen Component Input Routing
+  @Input() id!: string; // Bound automatically from URL
 
   private apiService = inject(ApiService);
   private router = inject(Router);
@@ -346,6 +416,8 @@ export class CourseDetailComponent implements OnInit {
 
   // Take Attendance tab models
   sessionDate = '';
+  sessionType = 'LECTURE';
+  selectedBatch = 'A1';
   checklistMap: Record<string, string> = {}; // studentId -> status
   isSubmitting = signal<boolean>(false);
 
@@ -372,11 +444,8 @@ export class CourseDetailComponent implements OnInit {
           this.attendanceMap[rec.sessionId][rec.studentId] = rec.status;
         });
 
-        // Initialize Tab 1 checklist (defaulting all to PRESENT)
-        this.students.forEach(stud => {
-          this.checklistMap[stud.id] = 'PRESENT';
-        });
-
+        // Initialize checklist mapping (default all to PRESENT - FR-3.4)
+        this.resetChecklist();
         this.isLoading.set(false);
       },
       error: () => {
@@ -386,13 +455,44 @@ export class CourseDetailComponent implements OnInit {
     });
   }
 
+  // Filter students based on lecture or lab batch selection (FR-3.2)
+  getFilteredStudents(): any[] {
+    if (this.sessionType === 'LECTURE') {
+      return this.students;
+    }
+    if (this.sessionType === 'LAB') {
+      return this.students.filter(stud => stud.batch === this.selectedBatch);
+    }
+    return this.students;
+  }
+
+  onSessionTypeChange() {
+    if (this.sessionType === 'LAB') {
+      this.selectedBatch = 'A1';
+    }
+    this.resetChecklist();
+  }
+
+  onBatchChange() {
+    this.resetChecklist();
+  }
+
+  resetChecklist() {
+    this.checklistMap = {};
+    const visible = this.getFilteredStudents();
+    visible.forEach(stud => {
+      this.checklistMap[stud.id] = 'PRESENT';
+    });
+  }
+
   // TAB 1: Checklist methods
   setChecklistStatus(studentId: string, status: string) {
     this.checklistMap[studentId] = status;
   }
 
   bulkMark(status: string) {
-    this.students.forEach(stud => {
+    const visible = this.getFilteredStudents();
+    visible.forEach(stud => {
       this.checklistMap[stud.id] = status;
     });
   }
@@ -402,21 +502,29 @@ export class CourseDetailComponent implements OnInit {
   }
 
   getMarkedProgress(): number {
-    if (this.students.length === 0) return 0;
-    return Math.round((this.getMarkedCount() / this.students.length) * 100);
+    const visibleCount = this.getFilteredStudents().length;
+    if (visibleCount === 0) return 0;
+    return Math.round((this.getMarkedCount() / visibleCount) * 100);
   }
 
   onSubmitAttendance() {
-    if (this.students.length === 0 || !this.sessionDate) return;
+    const visible = this.getFilteredStudents();
+    if (visible.length === 0 || !this.sessionDate) return;
 
     this.isSubmitting.set(true);
 
-    const records = Object.keys(this.checklistMap).map(studentId => ({
-      studentId,
-      status: this.checklistMap[studentId]
+    const records = visible.map(stud => ({
+      studentId: stud.id,
+      status: this.checklistMap[stud.id] || 'PRESENT'
     }));
 
-    this.apiService.recordSessionAttendance(this.id, this.sessionDate, records).subscribe({
+    this.apiService.recordSessionAttendance(
+      this.id, 
+      this.sessionDate, 
+      this.sessionType, 
+      this.sessionType === 'LAB' ? this.selectedBatch : null, 
+      records
+    ).subscribe({
       next: () => {
         this.isSubmitting.set(false);
         // Reload all data matrixes
@@ -456,7 +564,7 @@ export class CourseDetailComponent implements OnInit {
     const cellKey = `${sessionId}-${studentId}`;
     this.savingCells[cellKey] = true;
 
-    // 2. Network Sync PUT
+    // 2. Network Sync PUT (FR-4.5)
     this.apiService.updateRecord(this.id, sessionId, studentId, next).subscribe({
       next: () => {
         this.savingCells[cellKey] = false;
@@ -499,37 +607,48 @@ export class CourseDetailComponent implements OnInit {
     return this.getLowAttendanceStudents().length;
   }
 
-  // CLIENT-SIDE CSV EXPORT GENERATOR
+  // CLIENT-SIDE CSV EXPORT GENERATOR (FR-5.3)
   exportRosterCSV() {
     if (this.sessions.length === 0) return;
 
-    // 1. Build Headers: Student ID, Student Name, Email, [Dates...], Attendance %
+    // Header strings
+    const colHeader1 = 'College name "Government Engineering College Bharuch"';
+    const colHeader2 = 'Department Name "Computer Engineering"';
+    const colHeader3 = `Course Name "${this.courseInfo()?.name}"`;
+    const colHeader4 = `Semester "Sem ${this.courseInfo()?.semester}"`;
+    const row1 = `${colHeader1},${colHeader2},${colHeader3},${colHeader4}`;
+
+    // Dates headers
     const dateHeaders = this.sessions.map(s => {
       const d = new Date(s.date);
       return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     });
 
-    const headers = ['Student ID', 'Student Name', 'Email', ...dateHeaders, 'Attendance %'];
-    const csvRows = [headers.join(',')];
+    const headers = ['Enrollment_number', 'Student Name', ...dateHeaders, 'Attendance %'];
+    
+    const csvRows = [row1, headers.join(',')];
 
-    // 2. Build rows
+    // Build student rows
     this.students.forEach(stud => {
       const datesStatuses = this.sessions.map(sess => {
-        return this.attendanceMap[sess.id]?.[stud.id] || '-';
+        const status = this.attendanceMap[sess.id]?.[stud.id];
+        if (status === 'PRESENT') return 'P';
+        if (status === 'ABSENT') return 'A';
+        if (status === 'LATE') return 'L';
+        return '-';
       });
       const rate = `${this.calculateAttendanceRate(stud.id)}%`;
       
       const row = [
         `"${stud.studentIdCode}"`,
         `"${stud.name}"`,
-        `"${stud.email}"`,
-        ...datesStatuses.map(s => `"${s}"`),
+        ...datesStatuses,
         `"${rate}"`
       ];
       csvRows.push(row.join(','));
     });
 
-    // 3. Create blob download
+    // Create blob download
     const csvContent = csvRows.join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
