@@ -52,6 +52,104 @@ router.post('/auth/login', async (req: any, res: Response) => {
 });
 
 // -------------------------------------------------------------
+// 1.5. ACADEMIC TERM ROUTES (PROTECTED)
+// -------------------------------------------------------------
+
+// GET ALL ACADEMIC TERMS
+router.get('/terms', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  const professorId = req.professor?.id;
+  try {
+    const terms = await prisma.academicTerm.findMany({
+      include: {
+        holidays: true,
+        courses: {
+          where: { professorId },
+          include: {
+            _count: { select: { students: true, sessions: true } },
+            sessions: { include: { records: true } }
+          }
+        },
+        _count: { select: { courses: true } }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+
+    // Format each term's courses with attendance stats (sessions not sent to client)
+    const formatted = terms.map(term => ({
+      id: term.id,
+      name: term.name,
+      createdAt: term.createdAt,
+      holidays: term.holidays,
+      _count: term._count,
+      courses: term.courses.map(course => {
+        let totalRecords = 0;
+        let weightedPresent = 0;
+        course.sessions.forEach(session => {
+          session.records.forEach(rec => {
+            totalRecords++;
+            if (rec.status === 'PRESENT') weightedPresent += 1;
+            else if (rec.status === 'LATE') weightedPresent += 0.5;
+          });
+        });
+        const averageAttendance = totalRecords === 0 ? 100 : Math.round((weightedPresent / totalRecords) * 100);
+        return {
+          id: course.id,
+          courseCode: course.courseCode,
+          name: course.name,
+          termId: course.termId,
+          studentCount: course._count.students,
+          sessionCount: course._count.sessions,
+          averageAttendance
+        };
+      })
+    }));
+
+    return res.status(200).json(formatted);
+  } catch (error) {
+    console.error('Fetch terms error:', error);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// CREATE NEW ACADEMIC TERM
+router.post('/terms', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  const { name, holidays } = req.body; // holidays is [{ date: string, name: string }]
+
+  if (!name) {
+    return res.status(400).json({ error: 'Academic Term Name is required.' });
+  }
+
+  try {
+    const existing = await prisma.academicTerm.findUnique({
+      where: { name }
+    });
+    if (existing) {
+      return res.status(400).json({ error: 'An Academic Term with this name already exists.' });
+    }
+
+    const term = await prisma.academicTerm.create({
+      data: {
+        name,
+        holidays: {
+          create: holidays ? holidays.map((h: any) => ({
+            date: new Date(h.date),
+            name: h.name
+          })) : []
+        }
+      },
+      include: {
+        holidays: true
+      }
+    });
+
+    return res.status(201).json(term);
+  } catch (error) {
+    console.error('Create academic term error:', error);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// -------------------------------------------------------------
 // 2. COURSE ROUTES (PROTECTED)
 // -------------------------------------------------------------
 
@@ -68,19 +166,44 @@ router.get('/courses', authMiddleware, async (req: AuthenticatedRequest, res: Re
             students: true,
             sessions: true
           }
+        },
+        sessions: {
+          include: {
+            records: true
+          }
         }
       },
       orderBy: { createdAt: 'desc' }
     });
 
-    // Format output
-    const formatted = courses.map(course => ({
-      id: course.id,
-      courseCode: course.courseCode,
-      name: course.name,
-      studentCount: course._count.students,
-      sessionCount: course._count.sessions
-    }));
+    // Format output with course average attendance percentage
+    const formatted = courses.map(course => {
+      let totalRecords = 0;
+      let weightedPresent = 0;
+
+      course.sessions.forEach(session => {
+        session.records.forEach(rec => {
+          totalRecords++;
+          if (rec.status === 'PRESENT') {
+            weightedPresent += 1;
+          } else if (rec.status === 'LATE') {
+            weightedPresent += 0.5;
+          }
+        });
+      });
+
+      const averageAttendance = totalRecords === 0 ? 100 : Math.round((weightedPresent / totalRecords) * 100);
+
+      return {
+        id: course.id,
+        courseCode: course.courseCode,
+        name: course.name,
+        termId: course.termId,
+        studentCount: course._count.students,
+        sessionCount: course._count.sessions,
+        averageAttendance
+      };
+    });
 
     return res.status(200).json(formatted);
   } catch (error) {
@@ -92,7 +215,21 @@ router.get('/courses', authMiddleware, async (req: AuthenticatedRequest, res: Re
 // CREATE NEW COURSE & BULK IMPORT ROSTER (CSV Parsed array)
 router.post('/courses', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   const professorId = req.professor?.id;
-  const { courseCode, name, students } = req.body;
+  const {
+    courseCode,
+    name,
+    termId,
+    semester,
+    startDate,
+    endDate,
+    midExamStartDate,
+    midExamEndDate,
+    reMidExamStartDate,
+    reMidExamEndDate,
+    termWorkStartDate,
+    termWorkEndDate,
+    students
+  } = req.body;
 
   if (!courseCode || !name || !students || !Array.isArray(students)) {
     return res.status(400).json({ error: 'CourseCode, Name, and Students array are required.' });
@@ -104,21 +241,31 @@ router.post('/courses', authMiddleware, async (req: AuthenticatedRequest, res: R
       data: {
         courseCode,
         name,
-        professorId: professorId!
+        professorId: professorId!,
+        termId: termId || null,
+        semester: semester ? parseInt(semester, 10) : null,
+        startDate: startDate ? new Date(startDate) : null,
+        endDate: endDate ? new Date(endDate) : null,
+        midExamStartDate: midExamStartDate ? new Date(midExamStartDate) : null,
+        midExamEndDate: midExamEndDate ? new Date(midExamEndDate) : null,
+        reMidExamStartDate: reMidExamStartDate ? new Date(reMidExamStartDate) : null,
+        reMidExamEndDate: reMidExamEndDate ? new Date(reMidExamEndDate) : null,
+        termWorkStartDate: termWorkStartDate ? new Date(termWorkStartDate) : null,
+        termWorkEndDate: termWorkEndDate ? new Date(termWorkEndDate) : null,
       }
     });
 
     // 2. Perform bulk upsert and link students
     for (const studentData of students) {
-      const { studentIdCode, name: studentName, email: studentEmail } = studentData;
+      const { studentIdCode, name: studentName, email: studentEmail, contact, batch } = studentData;
 
       if (!studentIdCode || !studentName || !studentEmail) continue;
 
-      // Upsert Student (if student already exists, keep current info or update email)
+      // Upsert Student (if student already exists, update fields)
       const student = await prisma.student.upsert({
         where: { studentIdCode },
-        update: { name: studentName, email: studentEmail },
-        create: { studentIdCode, name: studentName, email: studentEmail }
+        update: { name: studentName, email: studentEmail, contact, batch },
+        create: { studentIdCode, name: studentName, email: studentEmail, contact, batch }
       });
 
       // Create CourseStudent junction relation
@@ -149,9 +296,16 @@ router.get('/courses/:id/detail', authMiddleware, async (req: AuthenticatedReque
   const professorId = req.professor?.id;
 
   try {
-    // Validate course ownership
+    // Validate course ownership and include academic term and holidays
     const course = await prisma.course.findFirst({
-      where: { id: courseId, professorId }
+      where: { id: courseId, professorId },
+      include: {
+        term: {
+          include: {
+            holidays: true
+          }
+        }
+      }
     });
 
     if (!course) {
@@ -183,7 +337,17 @@ router.get('/courses/:id/detail', authMiddleware, async (req: AuthenticatedReque
       course: {
         id: course.id,
         name: course.name,
-        courseCode: course.courseCode
+        courseCode: course.courseCode,
+        semester: course.semester,
+        startDate: course.startDate,
+        endDate: course.endDate,
+        midExamStartDate: course.midExamStartDate,
+        midExamEndDate: course.midExamEndDate,
+        reMidExamStartDate: course.reMidExamStartDate,
+        reMidExamEndDate: course.reMidExamEndDate,
+        termWorkStartDate: course.termWorkStartDate,
+        termWorkEndDate: course.termWorkEndDate,
+        term: course.term
       },
       students,
       sessions,
@@ -202,7 +366,7 @@ router.get('/courses/:id/detail', authMiddleware, async (req: AuthenticatedReque
 // RECORD ATTENDANCE FOR A NEW CLASS SESSION
 router.post('/courses/:id/sessions', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   const { id: courseId } = req.params;
-  const { date, records } = req.body; // records: [{ studentId: string, status: 'PRESENT'|'ABSENT'|'LATE' }]
+  const { date, sessionType, batch, records } = req.body; // records: [{ studentId: string, status: 'PRESENT'|'ABSENT'|'LATE' }]
   const professorId = req.professor?.id;
 
   if (!date || !records || !Array.isArray(records)) {
@@ -223,7 +387,9 @@ router.post('/courses/:id/sessions', authMiddleware, async (req: AuthenticatedRe
     const session = await prisma.classSession.create({
       data: {
         courseId,
-        date: new Date(date)
+        date: new Date(date),
+        sessionType: sessionType || 'LECTURE',
+        batch: batch || null
       }
     });
 
@@ -285,6 +451,29 @@ router.put('/courses/:id/records', authMiddleware, async (req: AuthenticatedRequ
     return res.status(200).json({ message: 'Attendance record updated successfully.' });
   } catch (error) {
     console.error('Update record error:', error);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// DELETE COURSE (cascades sessions, records, enrollments via Prisma onDelete:Cascade)
+router.delete('/courses/:id', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  const { id: courseId } = req.params;
+  const professorId = req.professor?.id;
+
+  try {
+    const course = await prisma.course.findFirst({
+      where: { id: courseId, professorId }
+    });
+
+    if (!course) {
+      return res.status(404).json({ error: 'Course not found.' });
+    }
+
+    await prisma.course.delete({ where: { id: courseId } });
+
+    return res.status(200).json({ message: 'Course deleted successfully.' });
+  } catch (error) {
+    console.error('Delete course error:', error);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });
