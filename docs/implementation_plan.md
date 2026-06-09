@@ -434,3 +434,104 @@ Because SQLite is a single file, backup is highly simple:
   pm2 start dist/index.js --name "attendance-api"
   ```
 - **Angular Frontend:** Compile with production optimizer flags (`ng build`) and serve static files via Nginx or Cloudflare/Vercel.
+
+---
+
+## 8. Feature Update — Academic Term Course Grouping & Course Deletion (v2)
+
+### 8.1 Overview
+
+Previously, newly created courses appeared only in the flat **"Active Courses"** tab regardless of which academic term was selected during creation. This update ensures courses are displayed exclusively under their respective academic term and adds a delete-course capability.
+
+### 8.2 Schema — No Migration Required
+
+The `Course` model already contained the optional `termId` / `term` relation:
+
+```prisma
+model Course {
+  termId  String?
+  term    AcademicTerm? @relation(fields: [termId], references: [id])
+  ...
+}
+```
+
+The `termId` was already being stored correctly by `POST /courses`. No Prisma migration is needed.
+
+### 8.3 Backend Changes (`backend/src/routes/api.ts`)
+
+#### `GET /api/terms` (updated)
+Now includes the authenticated professor's courses with full attendance stats inside each term object:
+
+```json
+[
+  {
+    "id": "term-uuid",
+    "name": "2026-27(ODD)",
+    "holidays": [...],
+    "courses": [
+      {
+        "id": "course-uuid",
+        "courseCode": "CS-301",
+        "name": "Software Engineering",
+        "termId": "term-uuid",
+        "studentCount": 45,
+        "sessionCount": 12,
+        "averageAttendance": 87
+      }
+    ]
+  }
+]
+```
+
+#### `GET /api/courses` (updated)
+Now includes `termId` in each course object so the Active Courses tab can display term context if needed.
+
+#### `DELETE /api/courses/:id` (new)
+Deletes a course owned by the authenticated professor. All related `ClassSession`, `AttendanceRecord`, and `CourseStudent` rows are automatically removed via Prisma `onDelete: Cascade`.
+
+```
+DELETE /api/courses/:id
+Authorization: Bearer <token>
+→ 200 { "message": "Course deleted successfully." }
+→ 404 { "error": "Course not found." }
+```
+
+### 8.4 Frontend Changes
+
+#### `api.service.ts`
+Added `deleteCourse(courseId: string)` method calling `DELETE /api/courses/:id`.
+
+#### `dashboard.component.ts`
+
+**Active Courses tab:** Course cards are restructured — the `[routerLink]` is moved to an inner `<div>` while a trash-icon delete button is positioned absolutely. The button only appears on card hover (`opacity-0 group-hover:opacity-100`), keeping the design clean.
+
+**Academic Terms tab:** Completely replaced static grid with a full-width **accordion**. Each term row shows:
+- Term name, type badge (ODD/EVEN), holiday count, course count
+- A chevron that rotates 180° when expanded
+- On expand: a grid of course cards (same design as Active Courses tab) belonging only to that term
+- An **"Add Course"** shortcut that pre-selects the term in the Create Course modal
+- Holidays list collapsed into the expanded section
+
+**Delete Confirmation Modal:** A z-60 modal that appears when any delete button is clicked, asking for explicit confirmation before calling the API. Shows a spinner while deleting.
+
+**New signals added:**
+```typescript
+expandedTermId = signal<string | null>(null);      // which term accordion is open
+confirmDeleteCourseId = signal<string | null>(null); // pending delete id
+isDeletingCourse = signal<boolean>(false);           // delete in-progress state
+```
+
+**New methods added:**
+- `toggleExpandTerm(termId)` — toggles accordion open/close
+- `openCreateCourseForTerm(termId)` — opens Create Course modal pre-filled with term
+- `confirmDeleteCourse(courseId)` — sets the pending delete id to trigger modal
+- `deleteCourse()` — calls API, then reloads dashboard data
+
+### 8.5 How to Test
+
+1. **Create a Term** → go to "Academic Terms" tab, click "Create Term", add name and upload holiday CSV.
+2. **Create a Course** → click "Create Course", select the term from the dropdown, fill the form, upload roster CSV.
+3. **Verify grouping** → switch to the "Academic Terms" tab, click the term card to expand. The new course should appear only inside that term's section.
+4. **Delete a course** → hover over any course card (in either tab) and click the red trash icon. Confirm in the modal. The course disappears and the session/record data is fully removed.
+5. **Stats continuity** → the "Active Courses" stats cards (Courses Taught, Total Students, Sessions Tracked) should remain accurate after creation and deletion.
+
